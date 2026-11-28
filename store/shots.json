@@ -1,0 +1,7 @@
+{ "accent": "#B4532A",
+  "scenes": [
+    { "name": "1-library", "title": "Every book kept at its page", "body": "Your library shows each book you open with its cover, progress and when you last read it." },
+    { "name": "2-reading", "title": "A clean page, nothing else", "body": "Turn pages with the keys, the wheel or a click, with no account, no ads and nothing sent anywhere." },
+    { "name": "3-contents", "title": "Search the whole book", "body": "See every match in its sentence, jump straight to it and step back to where you were." },
+    { "name": "4-night", "title": "Type and paper your way", "body": "Set the text size, font, spacing and width on white, sepia or dark paper for reading at night." }
+  ] }

@@ -14,6 +14,7 @@ mod feedback;
 mod html;
 mod library;
 mod reader;
+mod sample;
 mod search;
 mod settings;
 mod shots;

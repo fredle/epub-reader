@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 
 # The tile's gradient, top-left to bottom-right: the app's accent, lighter to
 # deeper. Keep them close in hue; the mark on top is white.
-$TileTop    = [System.Drawing.Color]::FromArgb(255, 74, 134, 255)
-$TileBottom = [System.Drawing.Color]::FromArgb(255, 29, 79, 196)
+$TileTop    = [System.Drawing.Color]::FromArgb(255, 200, 98, 56)
+$TileBottom = [System.Drawing.Color]::FromArgb(255, 160, 68, 33)
 
 function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
@@ -35,11 +35,22 @@ function New-RoundRect([single]$x, [single]$y, [single]$w, [single]$h, [single]$
 #   $left, $top, $size   the square the mark must stay inside
 # Replace the placeholder below (a plain ring) with the app's own mark.
 function Draw-Mark($g, [single]$left, [single]$top, [single]$size) {
-    $white = [System.Drawing.Color]::White
-    $pen = [System.Drawing.Pen]::new($white, [single]($size * 0.14))
-    $inset = $size * 0.12
-    $g.DrawEllipse($pen, $left + $inset, $top + $inset, $size - 2 * $inset, $size - 2 * $inset)
-    $pen.Dispose()
+    $brush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+    function P([double]$x, [double]$y) {
+        [System.Drawing.PointF]::new([single]($left + $x * $size), [single]($top + $y * $size))
+    }
+    # Left page; the right page is its mirror image about x = 0.5.
+    foreach ($m in 1, -1) {
+        $f = { param($x) if ($m -eq 1) { $x } else { 1 - $x } }
+        $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
+        $path.AddBezier((P (& $f 0.00) 0.19), (P (& $f 0.16) 0.12), (P (& $f 0.36) 0.14), (P (& $f 0.475) 0.26))
+        $path.AddLine((P (& $f 0.475) 0.26), (P (& $f 0.475) 0.90))
+        $path.AddBezier((P (& $f 0.475) 0.90), (P (& $f 0.36) 0.80), (P (& $f 0.16) 0.78), (P (& $f 0.00) 0.85))
+        $path.CloseFigure()
+        $g.FillPath($brush, $path)
+        $path.Dispose()
+    }
+    $brush.Dispose()
 }
 
 # ------------------------------------------------------- Factory plumbing

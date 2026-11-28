@@ -16,6 +16,9 @@ pub struct Settings {
     /// How the page looks.
     #[serde(default)]
     pub reader: crate::reader::ReaderPrefs,
+    /// The folder the Open dialog last picked a book from.
+    #[serde(default)]
+    pub open_dir: Option<std::path::PathBuf>,
 }
 
 fn default_true() -> bool {
@@ -28,6 +31,7 @@ impl Default for Settings {
             auto_update: true,
             last_update_check: 0,
             reader: Default::default(),
+            open_dir: None,
         }
     }
 }
