@@ -237,7 +237,8 @@ impl Book {
             }
             seen += w;
         }
-        self.clamp(Position { chapter: usize::MAX, block: 0 })
+        let last = self.chapters.len().saturating_sub(1);
+        self.clamp(Position { chapter: last, block: usize::MAX })
     }
 
     /// Finds an internal link target (`path` or `path#fragment`, as stored in
