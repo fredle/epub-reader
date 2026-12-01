@@ -915,7 +915,7 @@ impl ReaderView {
             {
                 let title = self.book.chapter_title(Position { chapter: next, block: 0 });
                 let font = FontId::new(lay.key.font_size * 0.9, reading_family(&lay.key, false, false, false).0);
-                let mut job = LayoutJob::simple_singleline(format!("Next: {title}"), font, colors.link);
+                let mut job = LayoutJob::simple_singleline(crate::i18n::fill(crate::i18n::t().next_chapter, &[("title", &title)]), font, colors.link);
                 job.wrap = TextWrapping::truncate_at_width(geo.col_w);
                 let galley = painter.layout_job(job);
                 let pos = pos2(geo.rect.center().x - galley.size().x / 2.0, next_top + lay.blh * 0.5);
@@ -982,7 +982,7 @@ impl ReaderView {
                             ctx.request_repaint();
                         }
                         painter.rect_stroke(r, 2.0, Stroke::new(1.0, colors.rule), StrokeKind::Inside);
-                        let text = if alt.trim().is_empty() { "Picture" } else { alt.as_str() };
+                        let text = if alt.trim().is_empty() { crate::i18n::t().picture } else { alt.as_str() };
                         let font = FontId::new(lay.key.font_size * 0.85, reading_family(&lay.key, false, true, false).0);
                         let mut job = LayoutJob::simple(text.to_owned(), font, colors.muted, (r.width() - 16.0).max(10.0));
                         job.halign = egui::Align::Center;

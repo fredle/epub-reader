@@ -12,6 +12,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::i18n::{self, Lang};
+
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, TextStyle, Theme, Vec2, pos2, vec2,
@@ -300,18 +302,25 @@ pub fn apply(ctx: &egui::Context) {
 
 /// Uses Windows' Segoe UI for the interface, so the app looks at home, with
 /// Windows' East Asian fonts behind it so file names in any script show.
-/// egui's built-in fonts stay as the last fallback.
-pub fn install_fonts(ctx: &egui::Context) {
+/// The fonts for the display language and Windows' language come first,
+/// shifted onto Segoe UI's baseline. egui's built-in fonts stay as the last
+/// fallback.
+pub fn install_fonts(ctx: &egui::Context, languages: &[Lang]) {
     let fonts_dir = PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()))
         .join("Fonts");
     let mut fonts = egui::FontDefinitions::default();
-    let add = |fonts: &mut egui::FontDefinitions, file: &str| -> bool {
+    let add = |fonts: &mut egui::FontDefinitions, file: &str, shift: f32| -> bool {
+        if fonts.font_data.contains_key(file) {
+            return true;
+        }
         let Ok(bytes) = std::fs::read(fonts_dir.join(file)) else {
             return false;
         };
-        fonts
-            .font_data
-            .insert(file.to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        let data = egui::FontData::from_owned(bytes).tweak(egui::FontTweak {
+            y_offset_factor: shift,
+            ..Default::default()
+        });
+        fonts.font_data.insert(file.to_owned(), Arc::new(data));
         true
     };
 
@@ -320,17 +329,35 @@ pub fn install_fonts(ctx: &egui::Context) {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    if add(&mut fonts, "segoeui.ttf") {
+    if add(&mut fonts, "segoeui.ttf", 0.0) {
         regular.insert(0, "segoeui.ttf".to_owned());
     }
     let mut strong = regular.clone();
-    if add(&mut fonts, "seguisb.ttf") {
+    if add(&mut fonts, "seguisb.ttf", 0.0) {
         strong.insert(0, "seguisb.ttf".to_owned());
     }
+    for lang in languages {
+        // The shift puts mixed text on one baseline: some of these fonts sit
+        // higher on the line than the Latin font.
+        let found = lang
+            .system_fonts()
+            .iter()
+            .find(|(file, shift)| add(&mut fonts, file, *shift));
+        if let Some((file, _)) = found {
+            for list in [&mut regular, &mut strong] {
+                if !list.iter().any(|name| name == file) {
+                    list.push((*file).to_owned());
+                }
+            }
+        }
+    }
     for file in ["YuGothR.ttc", "msyh.ttc", "malgun.ttf"] {
-        if add(&mut fonts, file) {
-            regular.push(file.to_owned());
-            strong.push(file.to_owned());
+        if add(&mut fonts, file, 0.0) {
+            for list in [&mut regular, &mut strong] {
+                if !list.iter().any(|name| name == file) {
+                    list.push(file.to_owned());
+                }
+            }
         }
     }
     fonts.families.insert(FontFamily::Proportional, regular);
@@ -862,11 +889,11 @@ pub fn snap(value: f32, lo: f32, hi: f32, step: f32) -> f32 {
 
 /// A minus button, a value, a plus button. Returns (minus, plus) clicked.
 pub fn stepper(ui: &mut egui::Ui, value: &str, can_down: bool, can_up: bool, p: Palette) -> (bool, bool) {
-    let down = icon_square(ui, Icon::TextSmaller, can_down, p).on_hover_text("Smaller text").clicked();
+    let down = icon_square(ui, Icon::TextSmaller, can_down, p).on_hover_text(i18n::t().smaller_text).clicked();
     let (rect, _) = ui.allocate_exact_size(vec2(64.0, CONTROL_HEIGHT), Sense::hover());
     let galley = ui.painter().layout_no_wrap(value.to_owned(), body_strong(), p.text);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, p.text);
-    let up = icon_square(ui, Icon::TextLarger, can_up, p).on_hover_text("Larger text").clicked();
+    let up = icon_square(ui, Icon::TextLarger, can_up, p).on_hover_text(i18n::t().larger_text).clicked();
     (down, up)
 }
 
@@ -1030,7 +1057,7 @@ pub fn bookmark_row(ui: &mut egui::Ui, label: &str, when: &str, p: Palette) -> (
             ui.painter().rect_filled(close_rect, CONTROL_RADIUS, p.track);
         }
         paint_icon(ui.painter(), close_rect.center(), Icon::Close, if close.hovered() { p.text } else { p.muted });
-        removed = close.on_hover_text("Remove bookmark").clicked();
+        removed = close.on_hover_text(i18n::t().remove_bookmark).clicked();
     }
     (response.on_hover_cursor(egui::CursorIcon::PointingHand), removed)
 }
@@ -1100,7 +1127,7 @@ pub fn drop_overlay(painter: &egui::Painter, rect: Rect, p: Palette) {
     painter.rect_filled(area, CARD_RADIUS, p.accent_soft.gamma_multiply(0.94));
     painter.rect_stroke(area, CARD_RADIUS, Stroke::new(2.0, p.accent), StrokeKind::Inside);
     paint_open_book(painter, area.center() - vec2(0.0, 28.0), 96.0, p);
-    let galley = painter.layout_no_wrap("Drop to open".into(), title(), p.accent_text);
+    let galley = painter.layout_no_wrap(i18n::t().drop_to_open.into(), title(), p.accent_text);
     painter.galley(pos2(area.center().x - galley.size().x / 2.0, area.center().y + 26.0), galley, p.accent_text);
 }
 
@@ -1259,7 +1286,7 @@ fn more_button(ui: &mut egui::Ui, centre: Pos2, id: egui::Id, visible: bool, p: 
         ui.painter().circle_stroke(rect.center(), 14.0, Stroke::new(1.0, p.border));
         paint_icon(ui.painter(), rect.center(), Icon::More, if response.hovered() { p.text } else { p.muted });
     }
-    let clicked = response.on_hover_text("More").on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    let clicked = response.on_hover_text(i18n::t().more).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     clicked.then_some(rect)
 }
 
@@ -1267,12 +1294,12 @@ fn more_button(ui: &mut egui::Ui, centre: Pos2, id: egui::Id, visible: bool, p: 
 /// "Finished" / "Not started".
 fn progress_line(painter: &egui::Painter, rect: Rect, progress: f32, p: Palette) {
     if progress >= 0.995 {
-        let g = painter.layout_no_wrap("Finished".into(), small_strong(), p.success);
+        let g = painter.layout_no_wrap(i18n::t().finished.into(), small_strong(), p.success);
         painter.galley(pos2(rect.left(), rect.center().y - g.size().y / 2.0), g, p.success);
         return;
     }
     if progress <= 0.0 {
-        let g = painter.layout_no_wrap("Not started".into(), small(), p.muted);
+        let g = painter.layout_no_wrap(i18n::t().not_started.into(), small(), p.muted);
         painter.galley(pos2(rect.left(), rect.center().y - g.size().y / 2.0), g, p.muted);
         return;
     }
@@ -1321,14 +1348,14 @@ pub fn book_tile(ui: &mut egui::Ui, width: f32, tile: &Tile, p: Palette) -> Tile
     let g = truncated(ui.painter(), tile.cover.title, body_strong(), title_color, inner_w);
     ui.painter().galley(pos2(x, y), g, title_color);
     y += 21.0;
-    let author = if tile.cover.author.is_empty() { "Unknown author" } else { tile.cover.author };
+    let author = if tile.cover.author.is_empty() { i18n::t().unknown_author } else { tile.cover.author };
     let g = truncated(ui.painter(), author, small(), p.muted, inner_w);
     ui.painter().galley(pos2(x, y), g, p.muted);
     y += 20.0;
     let line = Rect::from_min_size(pos2(x, y), vec2(inner_w, 18.0));
     let mut action = TileAction::None;
     if tile.missing {
-        let g = ui.painter().layout_no_wrap("File not found".into(), small_strong(), p.warn);
+        let g = ui.painter().layout_no_wrap(i18n::t().file_not_found.into(), small_strong(), p.warn);
         ui.painter().galley(pos2(x, line.center().y - g.size().y / 2.0), g, p.warn);
         y += 22.0;
         let mut links = ui.new_child(
@@ -1337,10 +1364,10 @@ pub fn book_tile(ui: &mut egui::Ui, width: f32, tile: &Tile, p: Palette) -> Tile
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         links.spacing_mut().item_spacing.x = 14.0;
-        if link(&mut links, "Locate", small(), p).on_hover_text("Find the book's file").clicked() {
+        if link(&mut links, i18n::t().locate, small(), p).on_hover_text(i18n::t().locate_tip).clicked() {
             action = TileAction::Locate;
         }
-        if link(&mut links, "Remove", small(), p).on_hover_text("Remove from library").clicked() {
+        if link(&mut links, i18n::t().remove, small(), p).on_hover_text(i18n::t().remove_from_library).clicked() {
             action = TileAction::Remove;
         }
     } else {
@@ -1387,7 +1414,7 @@ pub fn continue_card(ui: &mut egui::Ui, tile: &Tile, chapter: &str, p: Palette) 
     let col_w = (rect.right() - MARGIN - x).max(40.0);
     let text_w = (button_rect.left() - GAP - x).max(40.0);
     let mut y = cover_rect.top() + 2.0;
-    let label = format!("Last read {}", lower_first(tile.when));
+    let label = i18n::fill(i18n::t().last_read, &[("when", &lower_first(tile.when))]);
     let g = truncated(painter, &label, small_strong(), p.accent_text, col_w - 40.0);
     painter.galley(pos2(x, y), g, p.accent_text);
     y += 22.0;
@@ -1410,7 +1437,7 @@ pub fn continue_card(ui: &mut egui::Ui, tile: &Tile, chapter: &str, p: Palette) 
     painter.galley(pos2(bar.right() + GAP, bar.center().y - pct.size().y / 2.0), pct, p.text);
 
     let mut action = TileAction::None;
-    if ui.put(button_rect, primary_button(p, "Continue reading", true, FEATURE_BUTTON_WIDTH)).clicked() {
+    if ui.put(button_rect, primary_button(p, i18n::t().continue_reading, true, FEATURE_BUTTON_WIDTH)).clicked() {
         action = TileAction::Open;
     }
     let more_centre = pos2(rect.right() - MARGIN - 14.0, rect.top() + MARGIN + 14.0);
@@ -1444,7 +1471,7 @@ pub fn opening_card(ui: &mut egui::Ui, name: &str, time: f64, p: Palette) {
     paint_icon(painter, pos2(rect.left() + MARGIN + 10.0, rect.center().y), Icon::Book, p.accent_text);
     let bar_w = 160.0f32.min(width * 0.3);
     let text_x = rect.left() + MARGIN + 32.0;
-    let g = truncated(painter, &format!("Opening {name}"), body(), p.text, rect.right() - MARGIN - bar_w - GAP - text_x);
+    let g = truncated(painter, &i18n::fill(i18n::t().opening, &[("name", name)]), body(), p.text, rect.right() - MARGIN - bar_w - GAP - text_x);
     painter.galley(pos2(text_x, rect.center().y - g.size().y / 2.0), g, p.text);
     let bar = Rect::from_min_size(pos2(rect.right() - MARGIN - bar_w, rect.center().y - 2.0), vec2(bar_w, 4.0));
     progress_track(painter, bar, None, time, p);
@@ -1470,10 +1497,10 @@ pub fn error_card(ui: &mut egui::Ui, heading: &str, message: &str, p: Palette) -
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close = toggle_icon_button(ui, Icon::Close, false, Palette { hover: p.error_soft.lerp_to_gamma(p.error, 0.12), track: p.error_soft.lerp_to_gamma(p.error, 0.2), ..p });
-                    if close.on_hover_text("Dismiss").clicked() {
+                    if close.on_hover_text(i18n::t().dismiss).clicked() {
                         action = ErrorAction::Dismiss;
                     }
-                    if ui.add(secondary_button(p, "Try another book")).clicked() {
+                    if ui.add(secondary_button(p, i18n::t().try_another)).clicked() {
                         action = ErrorAction::TryAnother;
                     }
                     ui.add_space(SPACE);

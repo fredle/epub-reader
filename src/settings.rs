@@ -19,6 +19,9 @@ pub struct Settings {
     /// The folder the Open dialog last picked a book from.
     #[serde(default)]
     pub open_dir: Option<std::path::PathBuf>,
+    /// Display language; `None` follows Windows.
+    #[serde(default)]
+    pub language: Option<crate::i18n::Lang>,
 }
 
 fn default_true() -> bool {
@@ -32,6 +35,7 @@ impl Default for Settings {
             last_update_check: 0,
             reader: Default::default(),
             open_dir: None,
+            language: None,
         }
     }
 }

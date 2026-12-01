@@ -266,7 +266,7 @@ impl Book {
         }
         match self.chapters.get(pos.chapter) {
             Some(c) if !c.title.trim().is_empty() => c.title.clone(),
-            _ => format!("Chapter {}", pos.chapter + 1),
+            _ => crate::i18n::fill(crate::i18n::t().chapter_n, &[("n", &(pos.chapter + 1).to_string())]),
         }
     }
 }

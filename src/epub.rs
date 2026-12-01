@@ -28,17 +28,12 @@ pub enum EpubError {
 impl std::fmt::Display for EpubError {
     /// One or two plain sentences a reader can act on.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let t = crate::i18n::t();
         match self {
-            EpubError::Io(why) => write!(f, "The file could not be read: {why}"),
-            EpubError::NotEpub(_) => write!(
-                f,
-                "This file is not a readable EPUB book. It may be damaged, or it may be a different kind of file."
-            ),
-            EpubError::Drm => write!(
-                f,
-                "This book is copy-protected (DRM), so it can only be opened in the shop's own app."
-            ),
-            EpubError::Empty => write!(f, "This book opened, but it has no text to read."),
+            EpubError::Io(why) => write!(f, "{}", crate::i18n::fill(t.err_io, &[("why", why)])),
+            EpubError::NotEpub(_) => f.write_str(t.err_not_epub),
+            EpubError::Drm => f.write_str(t.err_drm),
+            EpubError::Empty => f.write_str(t.err_empty),
         }
     }
 }
@@ -48,8 +43,8 @@ impl std::fmt::Display for EpubError {
 pub fn open(path: &Path) -> Result<Book, EpubError> {
     let bytes = std::fs::read(path).map_err(|e| {
         let why = match e.kind() {
-            std::io::ErrorKind::NotFound => "the file was not found; it may have been moved or deleted".to_owned(),
-            std::io::ErrorKind::PermissionDenied => "Windows would not let this app open it".to_owned(),
+            std::io::ErrorKind::NotFound => crate::i18n::t().why_not_found.to_owned(),
+            std::io::ErrorKind::PermissionDenied => crate::i18n::t().why_denied.to_owned(),
             _ => e.to_string(),
         };
         EpubError::Io(why)

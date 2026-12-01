@@ -13,6 +13,7 @@ use eframe::egui::{self, Key, Modifiers, Rect};
 
 use crate::book::{Book, Position};
 use crate::epub::{self, EpubError};
+use crate::i18n::{self, Lang, fill};
 use crate::library::{self, Library};
 use crate::reader::{self, Face, Paper, ReaderView};
 use crate::search::{self, Hit};
@@ -135,21 +136,25 @@ pub fn step_font_size(size: f32, step: f32) -> f32 {
 
 /// "Page 3 of 14 in chapter".
 pub fn page_label(page: Option<(usize, usize)>) -> Option<String> {
-    page.filter(|&(_, n)| n > 0).map(|(i, n)| format!("Page {} of {n} in chapter", i.clamp(1, n)))
+    page.filter(|&(_, n)| n > 0).map(|(i, n)| {
+        fill(i18n::t().page_label, &[("i", &i.clamp(1, n).to_string()), ("n", &n.to_string())])
+    })
 }
 
 /// "12 results", "1 result", "200 or more results".
 pub fn result_count(n: usize, limit: usize) -> String {
+    let t = i18n::t();
     match n {
-        1 => "1 result".into(),
-        n if n >= limit => format!("{limit} or more results"),
-        n => format!("{n} results"),
+        1 => t.result_one.to_owned(),
+        n if n >= limit => fill(t.results_more, &[("n", &limit.to_string())]),
+        n => fill(t.results_n, &[("n", &n.to_string())]),
     }
 }
 
 /// "7 books".
 pub fn book_count(n: usize) -> String {
-    if n == 1 { "1 book".into() } else { format!("{n} books") }
+    let t = i18n::t();
+    if n == 1 { t.book_one.to_owned() } else { fill(t.book_n, &[("n", &n.to_string())]) }
 }
 
 /// Decodes a cover image for a texture.
@@ -283,6 +288,8 @@ pub struct App {
     version: String,
     shots: Option<Shots>,
     feedback: crate::feedback::Feedback,
+    /// Display language (the texts come from `i18n::t()`).
+    lang: Lang,
     library: Library,
     screen: Screen,
     reading: Option<Reading>,
@@ -315,23 +322,32 @@ pub struct App {
 impl App {
     fn new(args: &[String], ctx: &egui::Context) -> Self {
         theme::apply(ctx);
-        theme::install_fonts(ctx);
+        let settings = crate::settings::load();
+        let shots = Shots::from_args(args);
+        // Store screenshots are in English.
+        let lang = if shots.is_some() { Lang::En } else { settings.language.unwrap_or_else(Lang::system) };
+        i18n::set_current(lang);
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
         // For checking both looks without changing Windows' setting.
         let asked_theme = crate::shots::theme_from_args(args);
         if let Some(theme) = asked_theme {
             ctx.set_theme(theme);
         }
-        let shots = Shots::from_args(args);
         let library = if shots.is_some() {
             Library::in_memory()
         } else {
             Library::load(&crate::settings::data_dir())
         };
         let mut app = Self {
-            settings: crate::settings::load(),
+            settings,
             version: crate::update::current_version(),
             shots,
-            feedback: Default::default(),
+            feedback: {
+                let mut feedback = crate::feedback::Feedback::default();
+                feedback.set_texts(lang.feedback_texts());
+                feedback
+            },
+            lang,
             library,
             screen: Screen::Library,
             reading: None,
@@ -365,6 +381,16 @@ impl App {
             app.open_paths(ctx, vec![path]);
         }
         app
+    }
+
+    /// Switches the display language and remembers the choice.
+    fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
+        self.lang = lang;
+        i18n::set_current(lang);
+        self.feedback.set_texts(lang.feedback_texts());
+        theme::install_fonts(ctx, &[lang, Lang::system()]);
+        self.settings.language = Some(lang);
+        self.save_settings();
     }
 
     /// Saves settings, except in screenshot mode.
@@ -448,8 +474,8 @@ impl App {
         if books.is_empty() {
             if let Some(other) = others.first() {
                 self.error = Some(OpenError {
-                    heading: format!("{} is not an EPUB book", file_name(other)),
-                    message: "Only .epub files can be opened. PDF, MOBI and comic files need another app.".into(),
+                    heading: fill(i18n::t().not_epub_title, &[("name", &file_name(other))]),
+                    message: i18n::t().not_epub_body.into(),
                 });
                 self.go_to_library();
             }
@@ -465,7 +491,7 @@ impl App {
             return;
         }
         self.error = None;
-        let name = if books.len() == 1 { file_name(&books[0]) } else { format!("{} books", books.len()) };
+        let name = if books.len() == 1 { file_name(&books[0]) } else { book_count(books.len()) };
         let into_reader = books.len() == 1;
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
@@ -514,7 +540,7 @@ impl App {
                 }
                 Err(error) => {
                     self.error = Some(OpenError {
-                        heading: format!("Could not open {}", file_name(&path)),
+                        heading: fill(i18n::t().could_not_open, &[("name", &file_name(&path))]),
                         message: error.to_string(),
                     });
                 }
@@ -564,7 +590,7 @@ impl App {
         if self.shots.is_some() {
             return;
         }
-        let mut dialog = rfd::FileDialog::new().add_filter("EPUB books", &["epub"]);
+        let mut dialog = rfd::FileDialog::new().add_filter(i18n::t().epub_books, &["epub"]);
         if let Some(dir) = &self.settings.open_dir {
             dialog = dialog.set_directory(dir);
         }
@@ -582,7 +608,7 @@ impl App {
         if self.shots.is_some() {
             return;
         }
-        let mut dialog = rfd::FileDialog::new().add_filter("EPUB books", &["epub"]);
+        let mut dialog = rfd::FileDialog::new().add_filter(i18n::t().epub_books, &["epub"]);
         if let Some(dir) = old.parent().filter(|d| d.exists()).or(self.settings.open_dir.as_deref()) {
             dialog = dialog.set_directory(dir);
         }
@@ -851,7 +877,7 @@ impl App {
                                 }
                                 if !rest.is_empty() {
                                     ui.add_space(theme::GAP + theme::SPACE);
-                                    let label = if featured.is_some() { "Other books" } else { "Your books" };
+                                    let label = if featured.is_some() { i18n::t().other_books } else { i18n::t().your_books };
                                     theme::section_label(ui, label, p);
                                 }
                                 ui.add_space(theme::SPACE - theme::TILE_PAD);
@@ -881,7 +907,7 @@ impl App {
     fn library_header(&mut self, ui: &mut egui::Ui, count: usize, action: &mut Option<LibraryAction>, p: Palette) {
         ui.horizontal(|ui| {
             ui.set_min_height(theme::CONTROL_HEIGHT);
-            theme::screen_title(ui, "Library", p);
+            theme::screen_title(ui, i18n::t().library, p);
             if count > 0 {
                 ui.add_space(2.0);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Max), |ui| {
@@ -891,8 +917,8 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if count > 0
-                    && theme::secondary_icon_button(ui, Icon::Plus, "Open a book", p)
-                        .on_hover_text("Ctrl+O. You can also drop .epub files on this window.")
+                    && theme::secondary_icon_button(ui, Icon::Plus, i18n::t().open_book, p)
+                        .on_hover_text(i18n::t().open_book_tip)
                         .clicked()
                 {
                     *action = Some(LibraryAction::OpenDialog);
@@ -947,13 +973,13 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 112.0), egui::Sense::hover());
                 theme::paint_open_book(ui.painter(), rect.center(), 150.0, p);
                 ui.add_space(theme::MARGIN);
-                theme::text(ui, "Books you open are kept here, each at the page where you left it.", p.muted);
+                theme::text(ui, i18n::t().empty_text, p.muted);
                 ui.add_space(theme::GAP);
-                if ui.add(theme::primary_button(p, "Open a book", true, 200.0)).clicked() {
+                if ui.add(theme::primary_button(p, i18n::t().open_book, true, 200.0)).clicked() {
                     open = true;
                 }
                 ui.add_space(theme::SPACE);
-                theme::small_text(ui, "Or drop .epub files on this window", p.muted);
+                theme::small_text(ui, i18n::t().drop_epub_hint, p.muted);
             });
         });
         open
@@ -973,11 +999,11 @@ impl App {
             .show(ctx, |ui| {
                 theme::menu_frame(p).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    if theme::menu_item(ui, if missing { "Locate the file" } else { "Open" }, false, p).clicked() {
+                    if theme::menu_item(ui, if missing { i18n::t().locate_file } else { i18n::t().open }, false, p).clicked() {
                         choice = Some(if missing { LibraryAction::Locate(path.clone()) } else { LibraryAction::Open(path.clone()) });
                     }
-                    if theme::menu_item(ui, "Remove from library", true, p)
-                        .on_hover_text("The book's file is left where it is")
+                    if theme::menu_item(ui, i18n::t().remove_from_library, true, p)
+                        .on_hover_text(i18n::t().file_left_tip)
                         .clicked()
                     {
                         choice = Some(LibraryAction::Remove(path.clone()));
@@ -1016,40 +1042,40 @@ impl App {
         let mut action = None;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if theme::icon_button(ui, Icon::ArrowLeft, bar).on_hover_text("Library (Esc)").clicked() {
+            if theme::icon_button(ui, Icon::ArrowLeft, bar).on_hover_text(i18n::t().tip_library).clicked() {
                 action = Some(ReaderAction::ToLibrary);
             }
             ui.add_space(theme::SPACE);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (icon, tip) = if self.fullscreen {
-                    (Icon::ExitFullScreen, "Leave full screen (F11)")
+                    (Icon::ExitFullScreen, i18n::t().tip_leave_full)
                 } else {
-                    (Icon::FullScreen, "Full screen (F11)")
+                    (Icon::FullScreen, i18n::t().tip_full)
                 };
                 if theme::icon_button(ui, icon, bar).on_hover_text(tip).clicked() {
                     action = Some(ReaderAction::FullScreen);
                 }
-                let text = theme::toggle_icon_button(ui, Icon::Text, self.text_settings, bar).on_hover_text("Text and paper");
+                let text = theme::toggle_icon_button(ui, Icon::Text, self.text_settings, bar).on_hover_text(i18n::t().tip_text);
                 self.text_button = text.rect;
                 if text.clicked() {
                     action = Some(ReaderAction::TextSettings);
                 }
                 let (icon, tip) = if bookmarked {
-                    (Icon::BookmarkFilled, "Remove bookmark (Ctrl+D)")
+                    (Icon::BookmarkFilled, i18n::t().tip_unbookmark)
                 } else {
-                    (Icon::Bookmark, "Bookmark this page (Ctrl+D)")
+                    (Icon::Bookmark, i18n::t().tip_bookmark)
                 };
                 if theme::icon_button(ui, icon, bar).on_hover_text(tip).clicked() {
                     action = Some(ReaderAction::Bookmark);
                 }
                 if theme::toggle_icon_button(ui, Icon::Search, self.side == Some(Tab::Search), bar)
-                    .on_hover_text("Search (Ctrl+F)")
+                    .on_hover_text(i18n::t().tip_search)
                     .clicked()
                 {
                     action = Some(ReaderAction::Toggle(Tab::Search));
                 }
                 if theme::toggle_icon_button(ui, Icon::Contents, self.side == Some(Tab::Contents), bar)
-                    .on_hover_text("Contents (Ctrl+T)")
+                    .on_hover_text(i18n::t().tip_contents)
                     .clicked()
                 {
                     action = Some(ReaderAction::Toggle(Tab::Contents));
@@ -1082,7 +1108,7 @@ impl App {
         let mut action = None;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = theme::GAP;
-            if can_go_back && theme::link(ui, "Back", theme::small(), bar).on_hover_text("Return to where you were (Alt+Left)").clicked() {
+            if can_go_back && theme::link(ui, i18n::t().back, theme::small(), bar).on_hover_text(i18n::t().back_tip).clicked() {
                 action = Some(ReaderAction::Back);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1136,13 +1162,13 @@ impl App {
             let width = ui.available_width() - theme::ICON_BUTTON - theme::SPACE;
             let selected = TABS.iter().position(|t| *t == tab).unwrap_or(0);
             ui.allocate_ui(egui::vec2(width, theme::CONTROL_HEIGHT), |ui| {
-                if let Some(i) = theme::segmented(ui, egui::Id::new("side_tabs"), &["Contents", "Search", "Bookmarks"], selected, p) {
+                if let Some(i) = theme::segmented(ui, egui::Id::new("side_tabs"), &[i18n::t().contents, i18n::t().search, i18n::t().bookmarks], selected, p) {
                     self.side = Some(TABS[i]);
                     self.toc_scroll = TABS[i] == Tab::Contents;
                     self.search.focus = TABS[i] == Tab::Search;
                 }
             });
-            if theme::icon_button(ui, Icon::Close, p).on_hover_text("Close (Esc)").clicked() {
+            if theme::icon_button(ui, Icon::Close, p).on_hover_text(i18n::t().close_tip).clicked() {
                 self.side = None;
             }
         });
@@ -1197,7 +1223,7 @@ impl App {
 
     fn search_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Palette) {
         let id = search_field_id();
-        let field = theme::search_field(ui, &mut self.search.query, "Search this book", id, p);
+        let field = theme::search_field(ui, &mut self.search.query, i18n::t().search_hint, id, p);
         if std::mem::take(&mut self.search.focus) {
             field.request_focus();
         }
@@ -1207,17 +1233,17 @@ impl App {
         }
         ui.add_space(theme::SPACE);
         if self.search.rx.is_some() {
-            theme::small_text(ui, "Searching...", p.muted);
+            theme::small_text(ui, i18n::t().searching, p.muted);
             return;
         }
         let Some(ran) = self.search.ran.clone() else {
-            theme::small_text(ui, "Type a word or phrase and press Enter.", p.muted);
+            theme::small_text(ui, i18n::t().search_prompt, p.muted);
             return;
         };
         if self.search.hits.is_empty() {
             ui.add_space(theme::SPACE);
-            theme::text(ui, &format!("No matches for \u{201C}{ran}\u{201D}"), p.text);
-            theme::small_text(ui, "Check the spelling, or try fewer words.", p.muted);
+            theme::text(ui, &fill(i18n::t().no_matches, &[("query", &ran)]), p.text);
+            theme::small_text(ui, i18n::t().search_tips, p.muted);
             return;
         }
         theme::small_text(ui, &result_count(self.search.hits.len(), SEARCH_LIMIT), p.muted);
@@ -1253,8 +1279,8 @@ impl App {
             .unwrap_or_default();
         if marks.is_empty() {
             ui.add_space(theme::SPACE);
-            theme::text(ui, "No bookmarks yet", p.text);
-            theme::small_text(ui, "Press Ctrl+D or the bookmark button to mark the page you are on.", p.muted);
+            theme::text(ui, i18n::t().no_bookmarks, p.text);
+            theme::small_text(ui, i18n::t().bookmarks_hint, p.muted);
             return;
         }
         let unix_now = now_secs();
@@ -1297,7 +1323,7 @@ impl App {
                 theme::popover_frame(p).show(ui, |ui| {
                     ui.set_width(theme::POPOVER_WIDTH - 2.0 * theme::MARGIN);
                     ui.spacing_mut().item_spacing.y = theme::SPACE;
-                    theme::setting_row(ui, "Text size", p, |ui| {
+                    theme::setting_row(ui, i18n::t().text_size, p, |ui| {
                         let range = reader::FONT_SIZE_RANGE;
                         let size = prefs.font_size;
                         let (down, up) = theme::stepper(
@@ -1314,41 +1340,41 @@ impl App {
                             prefs.font_size = step_font_size(size, 1.0);
                         }
                     });
-                    theme::setting_row(ui, "Font", p, |ui| {
+                    theme::setting_row(ui, i18n::t().font, p, |ui| {
                         let selected = if prefs.face == Face::Serif { 0 } else { 1 };
-                        if let Some(i) = theme::segmented(ui, egui::Id::new("face"), &["Serif", "Sans"], selected, p) {
+                        if let Some(i) = theme::segmented(ui, egui::Id::new("face"), &[i18n::t().serif, i18n::t().sans], selected, p) {
                             prefs.face = if i == 0 { Face::Serif } else { Face::Sans };
                         }
                     });
-                    theme::setting_row(ui, "Line spacing", p, |ui| {
+                    theme::setting_row(ui, i18n::t().line_spacing, p, |ui| {
                         let shown = format!("{:.1}\u{00D7}", prefs.line_spacing);
                         theme::slider(ui, &mut prefs.line_spacing, reader::LINE_SPACING_RANGE, 0.1, &shown, p);
                     });
-                    theme::setting_row(ui, "Page width", p, |ui| {
+                    theme::setting_row(ui, i18n::t().page_width, p, |ui| {
                         let shown = format!("{} px", prefs.page_width.round() as i32);
                         theme::slider(ui, &mut prefs.page_width, reader::PAGE_WIDTH_RANGE, 20.0, &shown, p);
                     });
-                    theme::setting_row(ui, "Layout", p, |ui| {
+                    theme::setting_row(ui, i18n::t().layout, p, |ui| {
                         let selected = if prefs.paged { 0 } else { 1 };
-                        if let Some(i) = theme::segmented(ui, egui::Id::new("layout"), &["Pages", "Scrolling"], selected, p) {
+                        if let Some(i) = theme::segmented(ui, egui::Id::new("layout"), &[i18n::t().pages, i18n::t().scrolling], selected, p) {
                             prefs.paged = i == 0;
                         }
                     });
                     theme::setting_row(ui, "", p, |ui| {
-                        let label = egui::RichText::new("Justify text").font(theme::body()).color(p.text);
+                        let label = egui::RichText::new(i18n::t().justify).font(theme::body()).color(p.text);
                         theme::checkbox(ui, &mut prefs.justify, label);
                     });
                     ui.add_space(2.0);
-                    theme::section_label(ui, "Paper", p);
+                    theme::section_label(ui, i18n::t().paper, p);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = theme::SPACE;
                         let white = reader::paper_colors(Paper::White, ctx);
                         let dark_paper = reader::paper_colors(Paper::Dark, ctx);
                         for (paper, label) in [
-                            (Paper::Auto, "Auto"),
-                            (Paper::White, "White"),
-                            (Paper::Sepia, "Sepia"),
-                            (Paper::Dark, "Dark"),
+                            (Paper::Auto, i18n::t().paper_auto),
+                            (Paper::White, i18n::t().paper_white),
+                            (Paper::Sepia, i18n::t().paper_sepia),
+                            (Paper::Dark, i18n::t().paper_dark),
                         ] {
                             let colors = reader::paper_colors(paper, ctx);
                             let (look, split) = if paper == Paper::Auto {
@@ -1357,7 +1383,7 @@ impl App {
                                 ((colors.bg, colors.text), None)
                             };
                             let response = theme::paper_swatch(ui, look, split, label, prefs.paper == paper, p);
-                            let response = if paper == Paper::Auto { response.on_hover_text("Follows Windows' light or dark mode") } else { response };
+                            let response = if paper == Paper::Auto { response.on_hover_text(i18n::t().paper_auto_tip) } else { response };
                             if response.clicked() {
                                 prefs.paper = paper;
                             }
@@ -1495,9 +1521,9 @@ impl App {
         ui.visuals_mut().hyperlink_color = p.accent_text;
         ui.horizontal(|ui| {
             let mut auto_update = self.settings.auto_update;
-            let label = egui::RichText::new("Automatically update").font(theme::small()).color(p.muted);
+            let label = egui::RichText::new(i18n::t().auto_update).font(theme::small()).color(p.muted);
             if theme::checkbox(ui, &mut auto_update, label)
-                .on_hover_text("Checks for new versions about once a day and installs them in the background.")
+                .on_hover_text(i18n::t().auto_update_hint)
                 .changed()
             {
                 self.settings.auto_update = auto_update;
@@ -1511,6 +1537,19 @@ impl App {
                 );
                 ui.add_space(8.0);
                 self.feedback.link(ui);
+                let mut chosen = self.lang;
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(egui::RichText::new(self.lang.name()).font(theme::small()))
+                    .show_ui(ui, |ui| {
+                        for lang in Lang::ALL {
+                            ui.selectable_value(&mut chosen, lang, lang.name());
+                        }
+                    })
+                    .response
+                    .on_hover_text(i18n::t().language);
+                if chosen != self.lang {
+                    self.set_language(chosen, ui.ctx());
+                }
             });
         });
     }

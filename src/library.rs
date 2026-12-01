@@ -286,22 +286,24 @@ pub fn bookmark_label(book: &Book, position: Position) -> String {
 /// "2 years ago" for a past time `then` seen at `now` (both Unix seconds).
 pub fn ago(then: u64, now: u64) -> String {
     const DAY: u64 = 86_400;
+    let t = crate::i18n::t();
     let elapsed = now.saturating_sub(then);
     let days = elapsed / DAY;
+    let fill_n = |text: &str, count: u64| crate::i18n::fill(text, &[("n", &count.to_string())]);
     if elapsed < DAY {
-        "Today".to_owned()
+        t.today.to_owned()
     } else if elapsed < 2 * DAY {
-        "Yesterday".to_owned()
+        t.yesterday.to_owned()
     } else if days < 14 {
-        format!("{days} days ago")
+        fill_n(t.days_ago, days)
     } else if days < 60 {
-        format!("{} weeks ago", days / 7)
+        fill_n(t.weeks_ago, days / 7)
     } else if days < 365 {
-        format!("{} months ago", days / 30)
+        fill_n(t.months_ago, days / 30)
     } else if days / 365 == 1 {
-        "1 year ago".to_owned()
+        t.year_ago.to_owned()
     } else {
-        format!("{} years ago", days / 365)
+        fill_n(t.years_ago, days / 365)
     }
 }
 

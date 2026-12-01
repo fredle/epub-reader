@@ -12,6 +12,7 @@ mod book;
 mod epub;
 mod feedback;
 mod html;
+mod i18n;
 mod library;
 mod reader;
 mod sample;

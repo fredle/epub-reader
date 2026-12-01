@@ -19,6 +19,8 @@ roxmltree = "0.21.2"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # The Open dialog.
 rfd = "0.18.0"
+# Windows' display language.
+windows = { version = "0.62.2", features = ["Win32_Globalization"] }
 
 [profile.release]
 opt-level = "s"
