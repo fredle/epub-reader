@@ -69,7 +69,7 @@ fn now_secs() -> u64 {
 }
 
 /// Command-line flags that take a value, so the value is not a book.
-const VALUE_FLAGS: [&str; 2] = ["--shots", "--theme"];
+const VALUE_FLAGS: [&str; 3] = ["--shots", "--theme", "--lang"];
 
 /// The book named on the command line ("Open with"): the first argument
 /// that is neither a `--flag` nor a flag's value and ends in `.epub`.
@@ -324,8 +324,13 @@ impl App {
         theme::apply(ctx);
         let settings = crate::settings::load();
         let shots = Shots::from_args(args);
-        // Store screenshots are in English.
-        let lang = if shots.is_some() { Lang::En } else { settings.language.unwrap_or_else(Lang::system) };
+        // Store screenshots are in English unless `--lang <locale>` asks otherwise.
+        let asked_lang = args.windows(2).find(|a| a[0] == "--lang").map(|a| Lang::from_locale(&a[1]));
+        let lang = if shots.is_some() {
+            asked_lang.unwrap_or(Lang::En)
+        } else {
+            settings.language.unwrap_or_else(Lang::system)
+        };
         i18n::set_current(lang);
         theme::install_fonts(ctx, &[lang, Lang::system()]);
         // For checking both looks without changing Windows' setting.

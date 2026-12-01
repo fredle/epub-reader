@@ -784,16 +784,44 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
     let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), Sense::hover());
     let enabled = ui.is_enabled();
     ui.painter().rect_filled(rect, CONTROL_RADIUS, p.track);
-    let n = labels.len().max(1) as f32;
     let inner = rect.shrink(3.0);
-    let seg_w = inner.width() / n;
+    // Cells share the track equally, unless a long label needs more room:
+    // then each cell is as wide as its text needs and the spare is split.
+    let font = FontId::new(13.5, semibold());
+    let wants: Vec<f32> = labels
+        .iter()
+        .map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), p.text).size().x + 16.0)
+        .collect();
+    let n = labels.len().max(1) as f32;
+    let equal = inner.width() / n;
+    let widths: Vec<f32> = if wants.iter().all(|w| *w <= equal) {
+        vec![equal; labels.len()]
+    } else {
+        let total: f32 = wants.iter().sum();
+        let scale = if total > inner.width() { inner.width() / total } else { 1.0 };
+        let spare = (inner.width() - total * scale).max(0.0) / n;
+        wants.iter().map(|w| w * scale + spare).collect()
+    };
+    let mut lefts = Vec::with_capacity(widths.len());
+    let mut x = inner.left();
+    for w in &widths {
+        lefts.push(x);
+        x += w;
+    }
     let slide = ui.ctx().animate_value_with_time(id, selected as f32, 0.15);
-    let knob = Rect::from_min_size(pos2(inner.left() + seg_w * slide, inner.top()), vec2(seg_w, inner.height()));
+    let at = |f: f32| -> (f32, f32) {
+        let i = (f.floor().max(0.0) as usize).min(widths.len().saturating_sub(1));
+        let j = (i + 1).min(widths.len().saturating_sub(1));
+        let t = (f - i as f32).clamp(0.0, 1.0);
+        (lefts[i] + (lefts[j] - lefts[i]) * t, widths[i] + (widths[j] - widths[i]) * t)
+    };
+    let (knob_left, knob_w) = if widths.is_empty() { (inner.left(), 0.0) } else { at(slide) };
+    let knob = Rect::from_min_size(pos2(knob_left, inner.top()), vec2(knob_w, inner.height()));
     let knob_fill = if enabled { p.accent } else { p.muted };
     ui.painter().rect_filled(knob, CONTROL_RADIUS - 2, knob_fill);
     let mut chosen = None;
     for (i, label) in labels.iter().enumerate() {
-        let cell = Rect::from_min_size(pos2(inner.left() + seg_w * i as f32, inner.top()), vec2(seg_w, inner.height()));
+        let cell = Rect::from_min_size(pos2(lefts[i], inner.top()), vec2(widths[i], inner.height()));
         let response = ui.interact(cell, id.with(i), Sense::click());
         if response.clicked() && i != selected {
             chosen = Some(i);
@@ -803,7 +831,7 @@ pub fn segmented(ui: &mut egui::Ui, id: egui::Id, labels: &[&str], selected: usi
             ui.painter().rect_filled(cell, CONTROL_RADIUS - 2, p.surface.gamma_multiply(0.7));
         }
         let fg = if on { p.on_accent } else { p.text };
-        let galley = truncated(ui.painter(), label, FontId::new(13.5, semibold()), fg, cell.width() - 8.0);
+        let galley = truncated(ui.painter(), label, font.clone(), fg, cell.width() - 8.0);
         ui.painter().galley(cell.center() - galley.size() / 2.0, galley, fg);
         let _ = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
@@ -828,8 +856,9 @@ pub fn checkbox(ui: &mut egui::Ui, checked: &mut bool, text: impl Into<egui::Wid
 pub fn setting_row<R>(ui: &mut egui::Ui, label: &str, p: Palette, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
         ui.set_min_height(CONTROL_HEIGHT);
-        let (rect, _) = ui.allocate_exact_size(vec2(96.0, CONTROL_HEIGHT), Sense::hover());
-        let galley = truncated(ui.painter(), label, body(), p.text, rect.width());
+        // Long translations wrap onto a second line rather than being cut.
+        let galley = wrapped(ui.painter(), label, body(), p.text, 108.0, 2);
+        let (rect, _) = ui.allocate_exact_size(vec2(108.0, CONTROL_HEIGHT.max(galley.size().y)), Sense::hover());
         ui.painter().galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, p.text);
         add(ui)
     })
