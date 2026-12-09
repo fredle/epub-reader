@@ -42,6 +42,12 @@ fn window_icon() -> egui::IconData {
     }
 }
 
+/// The Microsoft Store product id, for the "rate it" line.
+const STORE_ID: &str = "XP87Z357QWJG63";
+
+/// Page turns in one session before reading counts as a good moment.
+const GOOD_PAGE_TURNS: u32 = 8;
+
 pub fn run(args: Vec<String>) -> eframe::Result<()> {
     let viewport = egui::ViewportBuilder::default()
         .with_title(APP_NAME)
@@ -317,6 +323,9 @@ pub struct App {
     window_title: String,
     /// Screenshot mode was asked for in the dark theme.
     dark_shots: bool,
+    rate: crate::rate::RatePrompt,
+    /// Page turns made since the last book was opened.
+    page_turns: u32,
 }
 
 impl App {
@@ -345,6 +354,8 @@ impl App {
         };
         let mut app = Self {
             settings,
+            rate: Default::default(),
+            page_turns: 0,
             version: crate::update::current_version(),
             shots,
             feedback: {
@@ -544,6 +555,7 @@ impl App {
                     }
                 }
                 Err(error) => {
+                    self.rate.bad_moment();
                     self.error = Some(OpenError {
                         heading: fill(i18n::t().could_not_open, &[("name", &file_name(&path))]),
                         message: error.to_string(),
@@ -560,6 +572,7 @@ impl App {
             .find(&path)
             .map(|i| self.library.entries[i].position)
             .unwrap_or_default();
+        self.page_turns = 0;
         self.reading = Some(Reading { path, view: ReaderView::new(Arc::new(book), position) });
         self.screen = Screen::Reader;
         self.side = None;
@@ -1502,6 +1515,14 @@ impl App {
         if let Some(output) = output {
             if output.moved {
                 self.place_save.mark();
+                // Several pages turned in an open book is a good moment.
+                self.page_turns += 1;
+                if self.page_turns == GOOD_PAGE_TURNS
+                    && self.shots.is_none()
+                    && self.rate.good_moment(&mut self.settings.rate, &self.version, STORE_ID)
+                {
+                    self.save_settings();
+                }
             }
             if let Some(url) = output.open_url
                 && self.shots.is_none()
@@ -1532,6 +1553,9 @@ impl App {
                 .changed()
             {
                 self.settings.auto_update = auto_update;
+                self.save_settings();
+            }
+            if self.shots.is_none() && self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(self.lang.code()), self.opening.is_some()) {
                 self.save_settings();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

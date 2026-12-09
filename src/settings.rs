@@ -22,6 +22,9 @@ pub struct Settings {
     /// Display language; `None` follows Windows.
     #[serde(default)]
     pub language: Option<crate::i18n::Lang>,
+    /// The quiet "rate it on the Store" line (see `rate.rs`).
+    #[serde(default)]
+    pub rate: crate::rate::RateState,
 }
 
 fn default_true() -> bool {
@@ -36,6 +39,7 @@ impl Default for Settings {
             reader: Default::default(),
             open_dir: None,
             language: None,
+            rate: Default::default(),
         }
     }
 }

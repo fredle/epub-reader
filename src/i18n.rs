@@ -87,6 +87,26 @@ impl Lang {
         }
     }
 
+    /// Language code for `rate.rs`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::De => "de",
+            Lang::Fr => "fr",
+            Lang::Es => "es",
+            Lang::It => "it",
+            Lang::Pt => "pt",
+            Lang::Nl => "nl",
+            Lang::Pl => "pl",
+            Lang::Tr => "tr",
+            Lang::Ru => "ru",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::ZhHans => "zh-Hans",
+            Lang::ZhHant => "zh-Hant",
+        }
+    }
+
     /// Maps a Windows locale name such as `pt-BR` or `zh-Hant-TW`.
     pub fn from_locale(locale: &str) -> Lang {
         let lower = locale.to_ascii_lowercase();
